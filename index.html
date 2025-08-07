@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Deen AI Chat</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+
+        /* Customize the scrollbar for the chat area */
+        .chat-container::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        .chat-container::-webkit-scrollbar-track {
+            background: #e5e7eb;
+            /* bg-gray-200 */
+        }
+
+        .chat-container::-webkit-scrollbar-thumb {
+            background-color: #d1d5db;
+            /* bg-gray-400 */
+            border-radius: 4px;
+        }
+
+        .chat-container::-webkit-scrollbar-thumb:hover {
+            background-color: #9ca3af;
+            /* bg-gray-500 */
+        }
+
+        .spinner {
+            border: 4px solid rgba(0, 0, 0, 0.1);
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            border-left-color: #000;
+            animation: spin 1s ease infinite;
+        }
+
+        @keyframes spin {
+            0% {
+                transform: rotate(0deg);
+            }
+
+            100% {
+                transform: rotate(360deg);
+            }
+        }
+    </style>
+</head>
+
+<body class="bg-gray-100 flex flex-col h-screen">
+    <!-- Header -->
+    <header class="bg-white shadow-md p-4 flex items-center justify-between">
+        <div class="flex items-center space-x-2">
+            <i class="fas fa-mosque text-2xl text-green-700"></i>
+            <h1 class="text-2xl font-bold text-gray-800">Deen AI Chat</h1>
+        </div>
+        <div id="connection-status" class="flex items-center space-x-2 text-gray-500">
+            <span id="status-text">Connecting...</span>
+            <div id="status-indicator"
+                class="w-3 h-3 rounded-full bg-yellow-500 animate-pulse transition-colors duration-300"></div>
+        </div>
+    </header>
+
+    <!-- Main Chat Area -->
+    <main class="flex-1 overflow-hidden p-4 flex flex-col">
+        <div id="chat-messages" class="chat-container flex-1 overflow-y-auto space-y-4 p-4 rounded-lg bg-gray-50">
+            <!-- Initial welcome message -->
+            <div class="flex justify-center">
+                <div class="bg-indigo-50 p-4 rounded-xl max-w-lg shadow-sm text-center">
+                    <p class="text-gray-700">
+                        Welcome to Deen AI! I am here to assist you with topics related to Islam. Please feel free to
+                        ask any questions.
+                    </p>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Input Form -->
+    <footer class="bg-white shadow-md p-4 flex items-center justify-center">
+        <form id="chat-form" class="flex w-full max-w-2xl space-x-2">
+            <div id="input-container" class="relative flex-1">
+                <input type="text" id="user-input"
+                    class="w-full p-3 pl-4 pr-12 rounded-full border border-gray-300 focus:outline-none focus:ring-2 focus:ring-green-500 transition-all duration-200"
+                    placeholder="Type your message..." autocomplete="off">
+                <button type="submit" id="send-button"
+                    class="absolute right-2 top-1/2 -translate-y-1/2 p-2 bg-green-600 text-white rounded-full transition-all duration-200 hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2">
+                    <i class="fas fa-paper-plane"></i>
+                </button>
+            </div>
+        </form>
+    </footer>
+
+    <script>
+        // Use an empty API key string, Canvas will automatically provide it
+        const apiKey = "AIzaSyANQe6lzZmleKSrvjgi1Bv-mEhiiwlWQ5k";
+        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+
+        let chatHistory = [];
+        let isWaitingForResponse = false;
+
+        const chatMessages = document.getElementById('chat-messages');
+        const chatForm = document.getElementById('chat-form');
+        const userInput = document.getElementById('user-input');
+        const statusText = document.getElementById('status-text');
+        const statusIndicator = document.getElementById('status-indicator');
+        const sendButton = document.getElementById('send-button');
+
+        // Function to create a chat message element
+        function createMessageElement(text, sender) {
+            const messageWrapper = document.createElement('div');
+            messageWrapper.className = `flex ${sender === 'user' ? 'justify-end' : 'justify-start'}`;
+
+            const messageBubble = document.createElement('div');
+            messageBubble.className = `p-4 rounded-xl max-w-md shadow-md ${sender === 'user' ? 'bg-green-500 text-white rounded-tr-none' : 'bg-white text-gray-800 rounded-tl-none'}`;
+            messageBubble.innerText = text;
+
+            messageWrapper.appendChild(messageBubble);
+            return messageWrapper;
+        }
+
+        // Function to scroll to the bottom of the chat
+        function scrollToBottom() {
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
+
+        // Function to handle the chat form submission
+        async function handleChat(event) {
+            event.preventDefault();
+            if (isWaitingForResponse) return;
+
+            const userMessage = userInput.value.trim();
+            if (userMessage === '') return;
+
+            // Add user message to the chat
+            chatMessages.appendChild(createMessageElement(userMessage, 'user'));
+            scrollToBottom();
+
+            // Clear the input and disable it
+            userInput.value = '';
+            userInput.disabled = true;
+            sendButton.disabled = true;
+            isWaitingForResponse = true;
+
+            // Show a loading indicator
+            const loadingIndicator = document.createElement('div');
+            loadingIndicator.className = 'flex justify-start';
+            loadingIndicator.innerHTML = `
+                <div class="p-4 rounded-xl bg-white text-gray-800 shadow-md">
+                    <div class="spinner"></div>
+                </div>
+            `;
+            chatMessages.appendChild(loadingIndicator);
+            scrollToBottom();
+
+            // Add user message to history
+            chatHistory.push({
+                role: "user",
+                parts: [{
+                    text: userMessage
+                }]
+            });
+
+            // Prepare the payload for the API call
+            const payload = {
+                contents: chatHistory,
+            };
+
+            let responseText = "Sorry, something went wrong. Please try again.";
+            let retryCount = 0;
+            const maxRetries = 5;
+            let success = false;
+
+            while (retryCount < maxRetries && !success) {
+                try {
+                    const response = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json'
+                        },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (response.status === 429) {
+                        const delay = Math.pow(2, retryCount) * 1000;
+                        console.warn(`Rate limited. Retrying in ${delay / 1000} seconds...`);
+                        await new Promise(res => setTimeout(res, delay));
+                        retryCount++;
+                        continue;
+                    }
+
+                    const result = await response.json();
+                    if (result.candidates && result.candidates.length > 0 &&
+                        result.candidates[0].content && result.candidates[0].content.parts &&
+                        result.candidates[0].content.parts.length > 0) {
+                        responseText = result.candidates[0].content.parts[0].text;
+                        success = true;
+                    } else {
+                        throw new Error('Unexpected API response structure');
+                    }
+
+                } catch (error) {
+                    console.error('Error during API call:', error);
+                    // No need to retry on non-429 errors for this simple example
+                    break;
+                }
+            }
+
+
+            // Remove the loading indicator
+            loadingIndicator.remove();
+
+            // Add the model's response to the chat
+            chatMessages.appendChild(createMessageElement(responseText.replace(/ﷺ/g, 'peace be upon him'), 'model'));
+            scrollToBottom();
+
+            // Add the model's response to the history
+            chatHistory.push({
+                role: "model",
+                parts: [{
+                    text: responseText
+                }]
+            });
+
+            // Re-enable input
+            userInput.disabled = false;
+            sendButton.disabled = false;
+            isWaitingForResponse = false;
+            userInput.focus();
+        }
+
+        // Event listener for form submission
+        chatForm.addEventListener('submit', handleChat);
+
+        // Update connection status
+        function updateStatus(status) {
+            if (status === 'connected') {
+                statusText.innerText = 'Connected';
+                statusIndicator.style.backgroundColor = '#10b981'; // green-500
+                statusIndicator.classList.remove('animate-pulse');
+            } else {
+                statusText.innerText = 'Connecting...';
+                statusIndicator.style.backgroundColor = '#f59e0b'; // yellow-500
+                statusIndicator.classList.add('animate-pulse');
+            }
+        }
+
+        // Check if the API is reachable
+        async function checkConnection() {
+            updateStatus('connecting');
+            try {
+                // A simple ping to the API with a harmless request
+                const response = await fetch(apiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ contents: [{ parts: [{ text: 'ping' }] }] })
+                });
+
+                if (response.ok) {
+                    updateStatus('connected');
+                } else {
+                    updateStatus('connecting');
+                    console.error('API responded with an error, status code:', response.status);
+                }
+            } catch (error) {
+                console.error('Connection check failed:', error);
+                updateStatus('connecting');
+            }
+        }
+
+        // Set up the connection check interval
+        setInterval(checkConnection, 10000); // Check every 10 seconds
+
+        // Initial check
+        checkConnection();
+    </script>
+</body>
+
+</html>
